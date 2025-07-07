@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>ヤク中テトリス</title>
+<meta charset="UTF-8">
+<style>
+  /* CSSは変更・追加箇所があります */
+  html { scroll-behavior: smooth; }
+  body {
+    background: linear-gradient(
+      270deg, #FF0000, #FFFF00, #00FF00, #00FFFF, #0000FF, #FF00FF, #FF0000
+    );
+    background-size: 1400% 1400%;
+    animation-name: rainbow;
+    animation-duration: var(--rainbow-duration, 10s);
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+    font-family: monospace; color: white; margin: 0; overflow: hidden;
+  }
+  @keyframes rainbow { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+  #notification-area {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10;
+    font-size: 3.5em; font-weight: bold; color: #FFEB3B; text-shadow: 3px 3px 6px rgba(0,0,0,0.8);
+    pointer-events: none; opacity: 0; white-space: pre-wrap; text-align: center;
+  }
+  #notification-area.show { animation: notification-animation 1.5s ease-in-out forwards; }
+  @keyframes notification-animation { 0% { opacity: 1; transform: translate(-50%, -50%) scale(1.2); } 80% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(0.9); } }
+  .page-wrapper { height: 100vh; overflow-y: auto; }
+  .game-viewport { min-height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 20px; box-sizing: border-box; }
+  h1 { font-size: 4em; text-shadow: 3px 3px 5px rgba(0,0,0,0.7); margin: 0 0 20px 0; }
+  #game-area { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 30px; width: 100%; max-width: 1400px; position: relative; }
+  #hold-panel { justify-self: end; }
+  #next-panel { justify-self: start; }
+  .panel { padding: 15px; background-color: rgba(0, 0, 0, 0.4); border-radius: 10px; box-shadow: 0 0 15px rgba(0,0,0,0.5); border: 3px solid rgba(255, 255, 255, 0.5); text-align: center; }
+  .panel h2 { margin: 0 0 15px 0; font-size: 1.5em; border-bottom: 1px solid rgba(255,255,255,0.5); padding-bottom: 10px; }
+  #game-container { position: relative; padding: 0; }
+  #game-board { white-space: pre; line-height: 1em; font-size: 35px; padding: 20px 20px 20px 20px; }
+  #game-over-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.7); display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 2.5em; font-weight: bold; text-shadow: 2px 2px 4px black; line-height: 1.5em; z-index: 20; }
+  
+  /* ★★★ ここからが修正されたCSSです ★★★ */
+  #countdown-overlay {
+    position: fixed; /* 画面を基準に配置 */
+    top: 0;
+    left: 0;
+    width: 100%;     /* 画面全体の幅 */
+    height: 100%;    /* 画面全体の高さ */
+    background-color: rgba(0,0,0,0.7);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 8em;
+    font-weight: bold;
+    color: #FFEB3B;
+    text-shadow: 3px 3px 8px rgba(0,0,0,0.9);
+    z-index: 1002; /* ハンバーガーメニューより手前に表示 */
+    transition: opacity 0.5s;
+  }
+  #countdown-overlay.go {
+    font-size: 6em;
+  }
+  /* ★★★ ここまで ★★★ */
+  
+  .mini-board { white-space: pre; font-size: 24px; line-height: 1em; height: 110px; display: flex; justify-content: center; align-items: center; }
+  #next-panel .mini-board { margin-bottom: 10px; }
+  #stats-panel { margin-top: 15px; padding-top: 15px; border-top: 1px solid rgba(255, 255, 255, 0.5); text-align: left; font-size: 20px; line-height: 1.5em; }
+  .stats-item span:first-child { display: inline-block; width: 70px; }
+  #hamburger-menu { position: fixed; top: 20px; right: 20px; width: 40px; height: 30px; cursor: pointer; z-index: 1001; display: flex; flex-direction: column; justify-content: space-between; }
+  #hamburger-menu div { width: 100%; height: 5px; background-color: white; border-radius: 3px; box-shadow: 0 0 5px black; }
+  #settings-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.85); z-index: 1000; display: flex; justify-content: center; align-items: center; padding: 20px; box-sizing: border-box; }
+  .settings-wrapper { background-color: #222; padding: 20px; border-radius: 15px; border: 2px solid white; width: 100%; max-width: 900px; position: relative; }
+  .settings-wrapper > h2 { text-align: center; margin-top: 0; }
+  .settings-content { display: flex; flex-wrap: wrap; gap: 20px; }
+  .settings-section { flex: 1; min-width: 250px; background-color: rgba(0,0,0,0.2); padding: 15px; border-radius: 8px; }
+  .settings-section h3 { margin-top: 0; }
+  .settings-section label { display: block; margin-bottom: 8px; }
+  .settings-section input[type="text"], .settings-section input[type="range"] { width: 95%; padding: 8px; background-color: #333; border: 1px solid #777; color: white; border-radius: 5px; }
+  .keybind-list { list-style: none; padding: 0; max-height: 200px; overflow-y: auto;}
+  .keybind-list li { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .keybind-button { padding: 5px 15px; background-color: #555; border: 1px solid #888; color: white; cursor: pointer; border-radius: 5px; min-width: 120px; text-align: center; }
+  .settings-footer { display: flex; justify-content: flex-end; align-items: center; margin-top: 20px; padding-top: 20px; border-top: 1px solid #555; gap: 15px; }
+  #reset-settings-btn { margin-right: auto; }
+  #save-settings-btn, #reset-settings-btn, #return-to-menu-btn, #menu-button { padding: 12px 24px; font-size: 1.1em; border: none; color: white; cursor: pointer; border-radius: 5px; }
+  #save-settings-btn { background-color: #4CAF50; }
+  #reset-settings-btn { background-color: #f44336; }
+  #return-to-menu-btn { background-color: #ff9800; }
+  #menu-button { background-color: #2196F3; margin-top: 15px; }
+  #close-settings-btn { position: absolute; top: 15px; right: 20px; background: none; border: none; font-size: 2em; color: white; cursor: pointer; line-height: 1; }
+  .hidden { display: none !important; }
+  #controls-container { padding: 50px 20px; background-color: rgba(0, 0, 0, 0.7); width: 100%; box-sizing: border-box; }
+  .controls-content { max-width: 400px; margin: 0 auto; text-align: left; font-size: 18px; }
+  .controls-content h2 { margin-top: 0; text-align: center; }
+  .controls-content p { margin: 12px 0; }
+  .controls-content span { display: inline-block; width: 130px; font-weight: bold; }
+  .checkbox-label { display: flex; align-items: center; cursor: pointer; }
+  .checkbox-label input { margin-right: 10px; }
+  .ghost { opacity: 0.4; }
+  #start-screen { display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100vh; }
+  .mode-selection button { display: block; width: 300px; padding: 20px; margin: 15px 0; font-size: 1.5em; font-family: monospace; color: white; background-color: rgba(0,0,0,0.5); border: 3px solid white; border-radius: 10px; cursor: pointer; transition: background-color 0.2s, transform 0.2s; }
+  .mode-selection button:hover { background-color: rgba(255,255,255,0.2); transform: scale(1.05); }
+  #settings-btn { background-color: rgba(100,100,100,0.5); border-color: #aaa;}
+</style>
+</head>
+<body>
+
+<div id="start-screen">
+  <h1>ネズミでもできる！<br>🤪🤪💊ヤク中テトリス💉🤪🤪</h1>
+  <div class="mode-selection">
+    <button data-mode="marathon">マラソン (エンドレス)</button>
+    <button data-mode="sprint">スプリント (40ライン)</button>
+    <button data-mode="ultra">ウルトラ (2分間)</button>
+    <button id="settings-btn" type="button">設定（ぶっ壊れてるから使えない）</button>
+  </div>
+</div>
+
+<!-- ★★★ ここがHTMLの修正箇所です ★★★ -->
+<div id="game-screen" class="hidden">
+  <div class="page-wrapper">
+    <div class="game-viewport">
+      <div id="game-area">
+        <div id="hold-panel" class="panel">
+          <h2>HOLD</h2>
+          <div id="hold-board" class="mini-board"></div>
+          <div id="stats-panel">
+            <h2>STATS</h2>
+            <div class="stats-item"><span>TIME</span>: <span id="time-value">0:00</span></div>
+            <div class="stats-item"><span>SCORE</span>: <span id="score-value">0</span></div>
+            <div class="stats-item"><span>LEVEL</span>: <span id="level-value">1</span></div>
+            <div class="stats-item"><span>LINES</span>: <span id="lines-value">0</span></div>
+            <div id="combo-display" class="stats-item hidden"><span>COMBO</span>: <span id="combo-value">0</span></div>
+            <div id="b2b-display" class="stats-item hidden"><span>B2B</span>: Active!</div>
+          </div>
+        </div>
+        
+        <div id="game-container" class="panel">
+          <div id="game-board"></div>
+          <div id="game-over-overlay" class="hidden"></div>
+        </div>
+        
+        <div id="next-panel" class="panel"><h2>NEXT</h2><div id="next-board-1" class="mini-board"></div><div id="next-board-2" class="mini-board"></div><div id="next-board-3" class="mini-board"></div></div>
+        <div id="notification-area"></div>
+      </div>
+    </div>
+    <div id="controls-container">
+      <div class="controls-content">
+        <h2>操作方法</h2>
+        <p><span>左移動</span>: ←</p><p><span>右移動</span>: →</p><p><span>ソフトドロップ</span>: ↓</p><p><span>ハードドロップ</span>: Space</p><p><span>右回転</span>: ↑ or X</p><p><span>左回転</span>: Z</p><p><span>ホールド</span>: C</p>
+    </div>
+  </div>
+  <!-- countdown-overlay を game-area の外、game-screen の直下に移動 -->
+  <div id="countdown-overlay" class="hidden"></div>
+</div>
+
+<div id="hamburger-menu" class="hidden"><div></div><div></div><div></div></div>
+
+<div id="settings-modal" class="hidden">
+  <div class="settings-wrapper">
+    <button id="close-settings-btn">×</button>
+    <h2>設定</h2>
+    <div class="settings-content">
+      <div class="settings-section">
+        <h3>表示設定</h3>
+        <label class="checkbox-label">
+          <input type="checkbox" id="ghost-piece-toggle"> ゴーストピースを表示
+        </label>
+        <label for="block-char-input">ブロックの文字</label>
+        <input type="text" id="block-char-input" maxlength="2">
+        <label for="empty-char-input">空白の文字</label>
+        <input type="text" id="empty-char-input" maxlength="2">
+        <h3>ゲーム設定</h3>
+        <label for="speed-slider">ブロックの落下速度 (速い ←→ 遅い)</label>
+        <input type="range" id="speed-slider" min="0.5" max="2.0" step="0.1" value="1.0">
+      </div>
+      <div class="settings-section">
+        <h3>キー設定</h3>
+        <ul class="keybind-list">
+          <li><span>左移動</span><button class="keybind-button" data-action="moveLeft"></button></li>
+          <li><span>右移動</span><button class="keybind-button" data-action="moveRight"></button></li>
+          <li><span>ソフトドロップ</span><button class="keybind-button" data-action="softDrop"></button></li>
+          <li><span>ハードドロップ</span><button class="keybind-button" data-action="hardDrop"></button></li>
+          <li><span>右回転</span><button class="keybind-button" data-action="rotateRight"></button></li>
+          <li><span>右回転 (別キー)</span><button class="keybind-button" data-action="rotateRightAlt"></button></li>
+          <li><span>左回転</span><button class="keybind-button" data-action="rotateLeft"></button></li>
+          <li><span>ホールド</span><button class="keybind-button" data-action="hold"></button></li>
+        </ul>
+      </div>
+    </div>
+    <div class="settings-footer">
+      <button id="reset-settings-btn">設定をリセット</button>
+      <button id="return-to-menu-btn">メニューに戻る</button>
+      <button id="save-settings-btn">適用して閉じる</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// JavaScript は変更ありません
+const defaultSettings = {
+  speedMultiplier: 1.0, blockChar: '🔳', emptyChar: 'ㅤㅤ', showGhostPiece: true,
+  keys: {
+    moveLeft: 'ArrowLeft', moveRight: 'ArrowRight', softDrop: 'ArrowDown', hardDrop: 'Space',
+    rotateRight: 'ArrowUp', rotateRightAlt: 'KeyX', rotateLeft: 'KeyZ', hold: 'KeyC'
+  }
+};
+let settings = { ...defaultSettings };
+const savedSettings = localStorage.getItem('yakuchuTetrisSettings');
+if (savedSettings) {
+    settings = { ...settings, ...JSON.parse(savedSettings) };
+}
+let gameMode = 'marathon';
+let board, currentPiece, heldPiece, nextPieces;
+let score, level, totalLinesCleared, isGameOver, gameSpeed, gameLoopTimeout;
+let canHold, lastMoveWasRotation, isPaused = false;
+let isGameActive = false;
+let comboCounter, isB2BActive;
+let notificationTimeout;
+let playTimerInterval, gameStartTime, pausedTime, pauseStartTime;
+let isHardDropBlocked = false;
+
+const SoundManager = {
+    init() {}, playSound() {}, playBgm() {}, stopBgm() {}, setBgmVolume() {}, setSfxVolume() {}
+};
+
+const PIECES = [
+  { name: 'I', shape: [[0,0,0,0], [1,1,1,1], [0,0,0,0], [0,0,0,0]] },
+  { name: 'O', shape: [[0,1,1,0], [0,1,1,0], [0,0,0,0], [0,0,0,0]] },
+  { name: 'T', shape: [[0,1,0,0], [1,1,1,0], [0,0,0,0], [0,0,0,0]] },
+  { name: 'L', shape: [[0,0,1,0], [1,1,1,0], [0,0,0,0], [0,0,0,0]] },
+  { name: 'J', shape: [[1,0,0,0], [1,1,1,0], [0,0,0,0], [0,0,0,0]] },
+  { name: 'S', shape: [[0,1,1,0], [1,1,0,0], [0,0,0,0], [0,0,0,0]] },
+  { name: 'Z', shape: [[1,1,0,0], [0,1,1,0], [0,0,0,0], [0,0,0,0]] }
+];
+const SCORES = {
+    SINGLE: 100, DOUBLE: 300, TRIPLE: 500, TETRIS: 800,
+    T_SPIN_MINI: 100, T_SPIN: 400,
+    T_SPIN_MINI_SINGLE: 200, T_SPIN_SINGLE: 800,
+    T_SPIN_DOUBLE: 1200, T_SPIN_TRIPLE: 1600,
+    PERFECT_CLEAR: 3500, COMBO: 50
+};
+
+const BOARD_WIDTH = 12, BOARD_HEIGHT = 20, HIDDEN_ROWS = 4;
+const TOTAL_HEIGHT = BOARD_HEIGHT + HIDDEN_ROWS, TOTAL_CELLS = BOARD_WIDTH * TOTAL_HEIGHT;
+const NEXT_QUEUE_SIZE = 3, LINES_PER_LEVEL = 10;
+const gameBoard = document.getElementById('game-board');
+const gameOverOverlay = document.getElementById('game-over-overlay');
+const holdBoard = document.getElementById('hold-board');
+const nextBoards = [document.getElementById('next-board-1'), document.getElementById('next-board-2'), document.getElementById('next-board-3')];
+const hamburgerMenu = document.getElementById('hamburger-menu'), settingsModal = document.getElementById('settings-modal');
+const saveSettingsBtn = document.getElementById('save-settings-btn');
+const notificationArea = document.getElementById('notification-area');
+const timeValue = document.getElementById('time-value');
+const scoreValue = document.getElementById('score-value');
+const levelValue = document.getElementById('level-value');
+const linesValue = document.getElementById('lines-value');
+const comboDisplay = document.getElementById('combo-display');
+const comboValue = document.getElementById('combo-value');
+const b2bDisplay = document.getElementById('b2b-display');
+const closeSettingsBtn = document.getElementById('close-settings-btn');
+const resetSettingsBtn = document.getElementById('reset-settings-btn');
+const startScreen = document.getElementById('start-screen');
+const gameScreen = document.getElementById('game-screen');
+const settingsBtn = document.getElementById('settings-btn');
+const returnToMenuBtn = document.getElementById('return-to-menu-btn');
+const countdownOverlay = document.getElementById('countdown-overlay');
+
+function startGame(mode) {
+    gameMode = mode;
+    startScreen.classList.add('hidden');
+    gameScreen.classList.remove('hidden');
+    hamburgerMenu.classList.remove('hidden'); 
+    init();
+}
+
+function returnToMenu() {
+    isGameActive = false;
+    isGameOver = true;
+    clearTimeout(gameLoopTimeout);
+    clearInterval(playTimerInterval);
+    SoundManager.stopBgm();
+    startScreen.classList.remove('hidden');
+    gameScreen.classList.add('hidden');
+    hamburgerMenu.classList.add('hidden'); 
+}
+
+function startCountdown() {
+    countdownOverlay.classList.remove('hidden');
+    let count = 3;
+    isPaused = true;
+    countdownOverlay.textContent = count;
+    const countdownInterval = setInterval(() => {
+        count--;
+        if (count > 0) {
+            countdownOverlay.textContent = count;
+        } else if (count === 0) {
+            countdownOverlay.textContent = "GO!";
+            countdownOverlay.classList.add('go');
+        } else {
+            clearInterval(countdownInterval);
+            countdownOverlay.classList.add('hidden');
+            countdownOverlay.classList.remove('go');
+            isPaused = false;
+            gameStartTime = Date.now();
+            updatePlayTime();
+            gameLoop();
+        }
+    }, 1000);
+}
+
+function init() {
+  board = Array(TOTAL_CELLS).fill(0);
+  for (let i = 0; i < TOTAL_CELLS; i++) if ((i % BOARD_WIDTH === 0) || (i % BOARD_WIDTH === BOARD_WIDTH - 1) || (i >= BOARD_WIDTH * (TOTAL_HEIGHT - 1))) board[i] = 1;
+  score = 0; level = 1; totalLinesCleared = 0; isGameOver = false;
+  isGameActive = true;
+  gameOverOverlay.classList.add('hidden');
+  applySettings();
+  heldPiece = null; canHold = true; lastMoveWasRotation = false;
+  comboCounter = -1; isB2BActive = false;
+  pausedTime = 0;
+  if(playTimerInterval) clearInterval(playTimerInterval);
+  playTimerInterval = setInterval(updatePlayTime, 1000);
+  updatePlayTime();
+  nextPieces = [];
+  fillNextPiecesQueue();
+  spawnNewPiece();
+  if (gameLoopTimeout) clearTimeout(gameLoopTimeout);
+  startCountdown();
+}
+
+function updatePlayTime() {
+    if (isPaused || isGameOver) return;
+    const elapsed = Date.now() - gameStartTime - pausedTime;
+    
+    if (gameMode === 'ultra') {
+        const timeLeft = Math.max(0, (120 * 1000) - elapsed);
+        if (timeLeft === 0) endGame("Time's Up!");
+        const totalSeconds = Math.floor(timeLeft / 1000);
+        const minutes = Math.floor(totalSeconds / 60);
+        const seconds = totalSeconds % 60;
+        timeValue.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+    } else {
+        const totalSeconds = Math.floor(elapsed / 1000);
+        const minutes = Math.floor(totalSeconds / 60);
+        const seconds = totalSeconds % 60;
+        timeValue.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+    }
+}
+
+function updateBackgroundSpeed() {
+    const newAnimationDuration = Math.max(0.2, 10 / level).toFixed(2);
+    document.documentElement.style.setProperty('--rainbow-duration', `${newAnimationDuration}s`);
+}
+
+function updateGameSpeed() {
+  gameSpeed = Math.max(80, 600 - (level - 1) * 65) * settings.speedMultiplier;
+}
+
+function fillNextPiecesQueue() {
+  while (nextPieces.length < NEXT_QUEUE_SIZE + 1) {
+    let bag = [...PIECES];
+    for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+    nextPieces.push(...bag);
+  }
+}
+
+function endGame(message) {
+    isGameOver = true;
+    isGameActive = false;
+    clearInterval(playTimerInterval);
+    let resultMessage = `${message}<br>`;
+    if (gameMode === 'sprint') {
+        resultMessage += `Time: ${timeValue.textContent}`;
+    } else {
+        resultMessage += `Score: ${score}`;
+    }
+    resultMessage += `<button id="menu-button">メニューに戻る</button>`;
+    
+    gameOverOverlay.innerHTML = resultMessage;
+    document.getElementById('menu-button').addEventListener('click', returnToMenu);
+    
+    draw();
+}
+
+function spawnNewPiece() {
+  const pieceData = { ...nextPieces.shift() };
+  currentPiece = {
+      name: pieceData.name, shape: pieceData.shape,
+      x: Math.floor(BOARD_WIDTH / 2) - Math.floor(pieceData.shape[0].length / 2),
+      y: 0, rotation: 0
+  };
+  fillNextPiecesQueue();
+  if (!isValidMove(currentPiece.shape, currentPiece.x, currentPiece.y)) {
+    endGame("GAME OVER");
+  }
+}
+
+function isValidMove(shape, x, y) {
+  for (let r = 0; r < shape.length; r++) for (let c = 0; c < shape[r].length; c++) if (shape[r][c] !== 0 && (y + r < 0 || board[(y + r) * BOARD_WIDTH + (x + c)] !== 0)) return false;
+  return true;
+}
+
+function calculateGhostY() {
+    let ghostY = currentPiece.y;
+    while(isValidMove(currentPiece.shape, currentPiece.x, ghostY + 1)) {
+        ghostY++;
+    }
+    return ghostY;
+}
+
+function placePiece() {
+  const tSpinResult = checkTspin();
+  const { shape, x, y } = currentPiece;
+  for (let r = 0; r < shape.length; r++) for (let c = 0; c < shape[r].length; c++) if (shape[r][c] !== 0) board[(y + r) * BOARD_WIDTH + (x + c)] = 1;
+  handleLineClear(tSpinResult);
+  canHold = true;
+  lastMoveWasRotation = false;
+}
+
+function handleLineClear(tSpinResult) {
+    let linesCleared = 0;
+    for (let y = TOTAL_HEIGHT - 2; y >= 0; y--) {
+        let isLineFull = true;
+        for (let x = 1; x < BOARD_WIDTH - 1; x++) if (board[y * BOARD_WIDTH + x] === 0) { isLineFull = false; break; }
+        if (isLineFull) {
+            linesCleared++;
+            for (let rS = y; rS > 0; rS--) for (let x = 1; x < BOARD_WIDTH - 1; x++) board[rS * BOARD_WIDTH + x] = board[(rS - 1) * BOARD_WIDTH + x];
+            y++;
+        }
+    }
+    if (linesCleared > 0) {
+        comboCounter++;
+        let baseScore = 0;
+        const isDifficult = linesCleared === 4 || tSpinResult.isTspin;
+        let notificationMessages = [];
+        if (tSpinResult.isTspin) {
+            let tSpinText = "T-SPIN";
+            if(tSpinResult.isMini) tSpinText += " MINI";
+            if(linesCleared === 1) { tSpinText += " SINGLE"; baseScore = tSpinResult.isMini ? SCORES.T_SPIN_MINI_SINGLE : SCORES.T_SPIN_SINGLE; }
+            else if(linesCleared === 2) { tSpinText += " DOUBLE"; baseScore = SCORES.T_SPIN_DOUBLE; }
+            else if(linesCleared === 3) { tSpinText += " TRIPLE"; baseScore = SCORES.T_SPIN_TRIPLE; }
+            else { baseScore = tSpinResult.isMini ? SCORES.T_SPIN_MINI : SCORES.T_SPIN; }
+            notificationMessages.push(tSpinText);
+        } else {
+            if(linesCleared === 4) { notificationMessages.push("TETRIS"); baseScore = SCORES.TETRIS; }
+            else if(linesCleared === 3) { notificationMessages.push("TRIPLE"); baseScore = SCORES.TRIPLE; }
+            else if(linesCleared === 2) { notificationMessages.push("DOUBLE"); baseScore = SCORES.DOUBLE; }
+            else { baseScore = SCORES.SINGLE; }
+        }
+        const b2bMultiplier = isB2BActive && isDifficult ? 1.5 : 1;
+        if (isB2BActive && isDifficult) notificationMessages.push("Back-to-Back");
+        const comboBonus = comboCounter > 0 ? SCORES.COMBO * comboCounter : 0;
+        if(comboCounter > 0) notificationMessages.push(`COMBO ${comboCounter}`);
+        score += Math.round((baseScore + comboBonus) * b2bMultiplier);
+        isB2BActive = isDifficult;
+        let isPc = true;
+        for (let i = HIDDEN_ROWS * BOARD_WIDTH; i < TOTAL_CELLS - BOARD_WIDTH; i++) {
+            if (i % BOARD_WIDTH > 0 && i % BOARD_WIDTH < BOARD_WIDTH - 1 && board[i] !== 0) { isPc = false; break; }
+        }
+        if (isPc) { score += SCORES.PERFECT_CLEAR; notificationMessages.push("PERFECT CLEAR!"); }
+        if(notificationMessages.length > 0) showNotification(notificationMessages.join('\n'));
+        totalLinesCleared += linesCleared;
+        
+        if (gameMode === 'marathon') {
+            const newLevel = Math.floor(totalLinesCleared / LINES_PER_LEVEL) + 1;
+            if (newLevel > level) {
+                level = newLevel; updateGameSpeed(); updateBackgroundSpeed();
+                showNotification("LEVEL UP!");
+            }
+        } else if (gameMode === 'sprint' && totalLinesCleared >= 40) {
+            endGame("FINISH!");
+        }
+    } else {
+        comboCounter = -1;
+    }
+}
+
+function showNotification(text) {
+    clearTimeout(notificationTimeout);
+    notificationArea.textContent = text;
+    notificationArea.classList.remove('show');
+    void notificationArea.offsetWidth;
+    notificationArea.classList.add('show');
+    notificationTimeout = setTimeout(() => {
+        notificationArea.classList.remove('show');
+    }, 1500);
+}
+
+function checkTspin() {
+    if (currentPiece.name !== 'T' || !lastMoveWasRotation) return { isTspin: false, isMini: false };
+    const { x, y } = currentPiece;
+    const cornerOffsets = [ { r: 0, c: 0 }, { r: 0, c: 2 }, { r: 2, c: 0 }, { r: 2, c: 2 } ];
+    const isOccupied = (r_offset, c_offset) => {
+        const checkX = x + c_offset;
+        const checkY = y + r_offset;
+        if (checkX < 0 || checkX >= BOARD_WIDTH || checkY < 0 || checkY >= TOTAL_HEIGHT) return true;
+        return board[checkY * BOARD_WIDTH + checkX] !== 0;
+    };
+    const filledCorners = cornerOffsets.filter(offset => isOccupied(offset.r, offset.c)).length;
+    if (filledCorners < 3) return { isTspin: false, isMini: false };
+    let flatSideCorners;
+    switch (currentPiece.rotation) {
+        case 0: flatSideCorners = [cornerOffsets[0], cornerOffsets[1]]; break;
+        case 1: flatSideCorners = [cornerOffsets[1], cornerOffsets[3]]; break;
+        case 2: flatSideCorners = [cornerOffsets[2], cornerOffsets[3]]; break;
+        case 3: flatSideCorners = [cornerOffsets[0], cornerOffsets[2]]; break;
+    }
+    const filledFlatSideCorners = flatSideCorners.filter(offset => isOccupied(offset.r, offset.c)).length;
+    const isMini = filledFlatSideCorners !== 2;
+    return { isTspin: true, isMini };
+}
+
+function rotatePiece(direction) {
+  if (currentPiece.name === 'O') return;
+  const { shape, x, y } = currentPiece; const N = shape.length;
+  const newShape = Array(N).fill(0).map(() => Array(N).fill(0));
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) newShape[direction === 1 ? c : N-1-c][direction === 1 ? N-1-r : r] = shape[r][c];
+  const kicks = [[0,0], [0,-1], [0,1], [-1,0], [1,0]];
+  for (const [dx, dy] of kicks) {
+    if (isValidMove(newShape, x + dx, y + dy)) {
+      currentPiece.x += dx; currentPiece.y += dy; currentPiece.shape = newShape;
+      currentPiece.rotation = (currentPiece.rotation + direction + 4) % 4;
+      lastMoveWasRotation = true; return;
+    }
+  }
+}
+
+function holdPiece() {
+  if (!canHold) return;
+  if (heldPiece === null) {
+    heldPiece = { ...currentPiece };
+    spawnNewPiece();
+  } else {
+    [currentPiece, heldPiece] = [heldPiece, { ...currentPiece }];
+    currentPiece.x = Math.floor(BOARD_WIDTH/2 - currentPiece.shape[0].length/2);
+    currentPiece.y = 0;
+    currentPiece.rotation = 0;
+  }
+  canHold = false; lastMoveWasRotation = false;
+}
+
+function hardDrop() {
+  let dist = 0;
+  while (isValidMove(currentPiece.shape, currentPiece.x, currentPiece.y + 1)) { currentPiece.y++; dist++; }
+  score += dist * 2;
+  placePiece();
+  if (!isGameOver) spawnNewPiece();
+  clearTimeout(gameLoopTimeout);
+  if (!isGameOver) gameLoop();
+}
+
+function draw() {
+    if (!gameBoard) return;
+    const displayBoard = [...board]; 
+    if (settings.showGhostPiece && !isGameOver) {
+        const ghostY = calculateGhostY();
+        if (ghostY > currentPiece.y) {
+            const { shape, x } = currentPiece;
+            for (let r = 0; r < shape.length; r++) for (let c = 0; c < shape[r].length; c++) {
+                if (shape[r][c] && (ghostY + r) >= 0 && displayBoard[(ghostY + r) * BOARD_WIDTH + (x + c)] === 0) {
+                    displayBoard[(ghostY + r) * BOARD_WIDTH + (x + c)] = 2;
+                }
+            }
+        }
+    }
+    if (currentPiece && !isGameOver) {
+      const { shape, x, y } = currentPiece;
+      for (let r = 0; r < shape.length; r++) for (let c = 0; c < shape[r].length; c++) if (shape[r][c] && y+r >= 0) displayBoard[(y+r)*BOARD_WIDTH + (x+c)] = 3;
+    }
+    let boardHtml = "";
+    for (let i = HIDDEN_ROWS * BOARD_WIDTH; i < TOTAL_CELLS; i++) {
+      const cellValue = displayBoard[i];
+      switch (cellValue) {
+          case 1: boardHtml += settings.blockChar; break;
+          case 2: boardHtml += `<span class="ghost">${settings.blockChar}</span>`; break;
+          case 3: boardHtml += settings.blockChar; break;
+          default: boardHtml += settings.emptyChar;
+      }
+      if ((i + 1) % BOARD_WIDTH === 0) boardHtml += '<br>';
+    }
+    gameBoard.innerHTML = boardHtml;
+    scoreValue.textContent = score;
+    levelValue.textContent = level;
+    linesValue.textContent = totalLinesCleared;
+    comboDisplay.classList.toggle('hidden', comboCounter <= 0);
+    comboValue.textContent = comboCounter;
+    b2bDisplay.classList.toggle('hidden', !isB2BActive);
+    gameOverOverlay.classList.toggle('hidden', !isGameOver);
+    const drawMiniPiece = p => !p ? "" : p.shape.map(r => r.map(c => c ? settings.blockChar : (settings.emptyChar[0] || ' ')).join('')).join('\n');
+    holdBoard.innerHTML = drawMiniPiece(heldPiece);
+    if(nextPieces && nextPieces.length > 0) {
+      for (let i=0; i < NEXT_QUEUE_SIZE; i++) nextBoards[i].innerHTML = drawMiniPiece(nextPieces[i]);
+    }
+}
+
+function handleInput(e) {
+  const actionFound = Object.keys(settings.keys).find(action => settings.keys[action] === e.code);
+  if (!actionFound) return;
+  e.preventDefault();
+  if (isGameOver || isPaused) return;
+
+  if (actionFound !== 'rotateRight' && actionFound !== 'rotateRightAlt' && actionFound !== 'rotateLeft') {
+      lastMoveWasRotation = false;
+  }
+  
+  switch (actionFound) {
+    case 'moveLeft': if(isValidMove(currentPiece.shape, currentPiece.x-1, currentPiece.y)) currentPiece.x--; break;
+    case 'moveRight': if(isValidMove(currentPiece.shape, currentPiece.x+1, currentPiece.y)) currentPiece.x++; break;
+    case 'softDrop': if(isValidMove(currentPiece.shape, currentPiece.x, currentPiece.y+1)) { currentPiece.y++; score++; } break;
+    case 'rotateRight': case 'rotateRightAlt': rotatePiece(1); break;
+    case 'rotateLeft': rotatePiece(-1); break;
+    case 'hold': holdPiece(); break;
+    case 'hardDrop': 
+        if (!isHardDropBlocked) {
+            hardDrop();
+            isHardDropBlocked = true;
+        }
+        return;
+  }
+  draw();
+}
+
+function gameLoop() {
+  if (isPaused || isGameOver) { clearTimeout(gameLoopTimeout); return; }
+  if (isValidMove(currentPiece.shape, currentPiece.x, currentPiece.y + 1)) {
+    currentPiece.y++;
+    lastMoveWasRotation = false;
+  } else {
+    placePiece();
+    if (!isGameOver) spawnNewPiece();
+  }
+  if (!isGameOver) {
+      draw();
+      clearTimeout(gameLoopTimeout);
+      gameLoopTimeout = setTimeout(gameLoop, gameSpeed);
+  }
+}
+
+function applySettings() {
+    updateGameSpeed();
+    updateBackgroundSpeed();
+}
+
+function openSettings() {
+  if (isGameActive) {
+      isPaused = true;
+      clearTimeout(gameLoopTimeout);
+      clearInterval(playTimerInterval);
+      pauseStartTime = Date.now();
+  }
+  
+  document.getElementById('ghost-piece-toggle').checked = settings.showGhostPiece;
+  document.getElementById('speed-slider').value = settings.speedMultiplier;
+  document.getElementById('block-char-input').value = settings.blockChar;
+  document.getElementById('empty-char-input').value = settings.emptyChar;
+  document.querySelectorAll('.keybind-button').forEach(btn => {
+    const action = btn.dataset.action;
+    btn.textContent = settings.keys[action];
+    btn.dataset.keyCode = settings.keys[action];
+  });
+
+  settingsModal.classList.remove('hidden');
+  void settingsModal.offsetHeight; 
+}
+
+function saveAndCloseSettings() {
+  settings.showGhostPiece = document.getElementById('ghost-piece-toggle').checked;
+  settings.speedMultiplier = parseFloat(document.getElementById('speed-slider').value);
+  settings.blockChar = document.getElementById('block-char-input').value || '🔳';
+  settings.emptyChar = document.getElementById('empty-char-input').value || 'ㅤㅤ';
+  
+  document.querySelectorAll('.keybind-button').forEach(btn => {
+    const action = btn.dataset.action;
+    settings.keys[action] = btn.dataset.keyCode;
+  });
+  localStorage.setItem('yakuchuTetrisSettings', JSON.stringify(settings));
+
+  applySettings();
+  settingsModal.classList.add('hidden');
+  
+  if(isGameActive) {
+    isPaused = false;
+    pausedTime += Date.now() - pauseStartTime;
+    if (!isGameOver) {
+      playTimerInterval = setInterval(updatePlayTime, 1000);
+      gameLoop();
+    }
+  }
+  if (isGameActive) draw();
+}
+
+function resetSettings() {
+    if (confirm("すべての設定を初期状態に戻します。よろしいですか？")) {
+        localStorage.removeItem('yakuchuTetrisSettings');
+        settings = { ...defaultSettings };
+        applySettings();
+        document.getElementById('ghost-piece-toggle').checked = settings.showGhostPiece;
+        document.getElementById('speed-slider').value = settings.speedMultiplier;
+        document.getElementById('block-char-input').value = settings.blockChar;
+        document.getElementById('empty-char-input').value = settings.emptyChar;
+        document.querySelectorAll('.keybind-button').forEach(btn => {
+            const action = btn.dataset.action;
+            btn.textContent = settings.keys[action];
+            btn.dataset.keyCode = settings.keys[action];
+        });
+    }
+}
+
+function startRebinding(e) {
+  const button = e.target;
+  button.textContent = 'キーを押してください...';
+  const keyListener = (event) => {
+    event.preventDefault();
+    button.textContent = event.code;
+    button.dataset.keyCode = event.code;
+    document.removeEventListener('keydown', keyListener, { capture: true });
+  };
+  document.addEventListener('keydown', keyListener, { capture: true });
+}
+
+function handleGlobalKeys(e) {
+    if (e.code === 'Escape') {
+        e.preventDefault();
+        if (!settingsModal.classList.contains('hidden')) {
+            saveAndCloseSettings();
+        } else if (isGameActive) {
+            openSettings();
+        }
+    }
+}
+
+function handleKeyUp(e) {
+    if (e.code === settings.keys.hardDrop) {
+        isHardDropBlocked = false;
+    }
+}
+
+// --- イベントリスナーと初期化 ---
+document.querySelectorAll('.mode-selection button[data-mode]').forEach(button => {
+    button.addEventListener('click', () => startGame(button.dataset.mode));
+});
+document.querySelectorAll('.keybind-button').forEach(button => {
+    button.addEventListener('click', startRebinding);
+});
+
+hamburgerMenu.addEventListener('click', openSettings);
+
+settingsBtn.addEventListener('click', openSettings);
+
+saveSettingsBtn.addEventListener('click', saveAndCloseSettings);
+closeSettingsBtn.addEventListener('click', saveAndCloseSettings);
+resetSettingsBtn.addEventListener('click', resetSettings);
+returnToMenuBtn.addEventListener('click', () => {
+    if (isGameActive) {
+        if (confirm("現在のゲームを終了してメニューに戻ります。よろしいですか？")) {
+            settingsModal.classList.add('hidden');
+            returnToMenu();
+        }
+    } else {
+        settingsModal.classList.add('hidden');
+    }
+});
+
+document.addEventListener('keydown', handleInput);
+document.addEventListener('keyup', handleKeyUp);
+document.addEventListener('keydown', handleGlobalKeys);
+
+</script>
+</body>
+</html>
